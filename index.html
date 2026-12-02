@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Satisfaction Survey</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --text:#1f2933; --muted:#616e7c; --accent:#1f6feb; --accent-d:#1858bf; --line:#d9e0e6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12161b; --card:#1c222a; --text:#e8edf2; --muted:#9aa7b4; --accent:#4c8dff; --accent-d:#79a8ff; --line:#323b46; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, "Helvetica Neue", sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  main { max-width:640px; margin:0 auto; padding:16px; min-height:100vh; display:flex; align-items:center; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:24px 20px; width:100%; }
+  h1 { font-size:1.4rem; margin:0 0 12px; }
+  p, li { font-size:1rem; }
+  ul { padding-left:20px; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  button { font:inherit; cursor:pointer; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:14px 16px; min-height:48px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; width:100%; font-weight:bold; margin-top:12px; }
+  button.primary:hover { background:var(--accent-d); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .progress { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin-bottom:6px; }
+  .progress > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .count { font-size:.9rem; color:var(--muted); margin-bottom:16px; }
+  .item { font-size:1.2rem; font-weight:bold; margin:0 0 20px; min-height:3.6em; }
+  .scale { display:flex; flex-direction:column; gap:10px; }
+  .scale button { text-align:left; display:flex; gap:12px; align-items:center; }
+  .scale button .n { font-weight:bold; min-width:1.5em; }
+  .scale button.sel { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .nav { display:flex; gap:10px; margin-top:16px; }
+  .nav button { flex:1; }
+  .err { color:#c0392b; margin-top:12px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <!-- Page 1: instructions and consent -->
+  <section class="card" id="p-intro">
+    <h1>Job Satisfaction Survey</h1>
+    <p>This short survey is part of a student group project for a course. It has 20 statements about your job. Please say how satisfied you are with each one.</p>
+    <ul>
+      <li>It takes about 3 minutes.</li>
+      <li>Answer on a scale from <b>1 = strongly disagree</b> to <b>5 = strongly agree</b>.</li>
+      <li>There are no right or wrong answers.</li>
+      <li>Taking part is voluntary. You can close this page at any time and nothing will be saved.</li>
+      <li>We do <b>not</b> ask for your name, student ID, email or phone number. We save only your 20 answers, the time, and a random anonymous ID made by the system.</li>
+      <li>Answers are used only for the course report.</li>
+    </ul>
+    <button class="primary" id="btn-start" type="button">I agree and start</button>
+  </section>
+
+  <!-- Page 2: items -->
+  <section class="card" id="p-items" hidden>
+    <div class="progress"><div id="bar"></div></div>
+    <div class="count" id="count"></div>
+    <p class="item" id="item-text"></p>
+    <div class="scale" id="scale"></div>
+    <div class="nav">
+      <button type="button" id="btn-back">Back</button>
+      <button type="button" id="btn-next" class="primary" style="margin-top:0" disabled>Next</button>
+    </div>
+    <div class="err" id="err" hidden></div>
+  </section>
+
+  <!-- Page 3: end -->
+  <section class="card" id="p-end" hidden>
+    <h1>Thank you!</h1>
+    <p id="end-msg">Your answers have been recorded.</p>
+    <p class="muted">This was a survey without scores, so no result is shown. You can now close this page.</p>
+    <button class="primary" id="btn-retry" type="button" hidden>Try sending again</button>
+  </section>
+</main>
+
+<script>
+// ====== SETTINGS ======
+// After deploying the Google Apps Script, paste its web app URL between the quotes:
+var APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwd9bkZ5YJuTJQPRnVPxQAXb5-i9-ma6dBvFEJzPu9pDmOtQdD-pSAUVXkha0Gdyy_C/exec";
+
+var ITEMS = [
+  "Being able to keep busy all the time",
+  "The chance to work along on the job",
+  "The chance to do different things from time to time",
+  "The chance to be “somebody” in the community",
+  "The way my boss handles his/her workers",
+  "The competence of my supervisor in making decision",
+  "Being able to do things that don’t go against my conscience",
+  "The way my job provides for steady employment",
+  "The chance to do things for other people",
+  "The chance to tell people what to do",
+  "The chance to do something that makes use of my abilities",
+  "The way company policies are put into practices",
+  "My pay and the amount of work I do",
+  "The chances for advancement of this job",
+  "The freedom to use my own judgement",
+  "The chance to try my own methods of doing the job",
+  "The working conditions",
+  "The way my co-workers get along with each other",
+  "The praise I get for doing a good job",
+  "The feeling of accomplishment I get from the job"
+];
+var LABELS = ["Strongly disagree", "Disagree", "Neither agree nor disagree", "Agree", "Strongly agree"];
+
+var answers = new Array(ITEMS.length).fill(null);
+var current = 0;
+var sent = false;
+
+var $ = function (id) { return document.getElementById(id); };
+
+function anonId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  var a = new Uint8Array(16);
+  (window.crypto || window.msCrypto).getRandomValues(a);
+  return Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+}
+var PARTICIPANT_ID = anonId();
+
+function show(id) {
+  ["p-intro", "p-items", "p-end"].forEach(function (p) { $(p).hidden = (p !== id); });
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  $("count").textContent = "Statement " + (current + 1) + " of " + ITEMS.length;
+  $("bar").style.width = (current / ITEMS.length * 100) + "%";
+  $("item-text").textContent = ITEMS[current];
+  var box = $("scale");
+  box.innerHTML = "";
+  for (var v = 1; v <= 5; v++) {
+    (function (v) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = '<span class="n">' + v + '</span><span>' + LABELS[v - 1] + '</span>';
+      if (answers[current] === v) b.className = "sel";
+      b.addEventListener("click", function () { choose(v); });
+      box.appendChild(b);
+    })(v);
+  }
+  $("btn-back").disabled = current === 0;
+  $("btn-next").disabled = answers[current] === null;
+  $("btn-next").textContent = current === ITEMS.length - 1 ? "Submit" : "Next";
+  $("err").hidden = true;
+}
+
+function choose(v) {
+  answers[current] = v;
+  render();
+  if (current < ITEMS.length - 1) {
+    setTimeout(function () { current++; render(); }, 250);
+  }
+}
+
+function submit() {
+  if (sent) return;
+  var payload = { id: PARTICIPANT_ID, answers: answers };
+  if (APPS_SCRIPT_URL.indexOf("http") !== 0) {
+    showEnd(false, "The survey is not connected to the data sheet yet.");
+    return;
+  }
+  $("btn-next").disabled = true;
+  fetch(APPS_SCRIPT_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  }).then(function () {
+    sent = true;
+    showEnd(true);
+  }).catch(function () {
+    showEnd(false, "Your answers could not be sent. Please check your internet connection.");
+  });
+}
+
+function showEnd(ok, msg) {
+  $("bar").style.width = "100%";
+  $("end-msg").textContent = ok ? "Your answers have been recorded." : msg;
+  $("btn-retry").hidden = ok;
+  show("p-end");
+}
+
+$("btn-start").addEventListener("click", function () { current = 0; show("p-items"); render(); });
+$("btn-back").addEventListener("click", function () { if (current > 0) { current--; render(); } });
+$("btn-next").addEventListener("click", function () {
+  if (answers[current] === null) return;
+  if (current < ITEMS.length - 1) { current++; render(); } else { submit(); }
+});
+$("btn-retry").addEventListener("click", function () { show("p-items"); render(); });
+</script>
+</body>
+</html>
